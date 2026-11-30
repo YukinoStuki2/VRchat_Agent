@@ -20,7 +20,7 @@
     "old": "39c7a9110ad938a414e19987429302debc4e1475ef1e5171cbde3c9bbc5e29db"
   },
   "Editor/EditorOwnerProcess.cs": {
-    "new": "6159e560544963f1b40e5fef277e6b5ccee297c321ea48f59cd0c1bc848f919c",
+    "new": "279213308b0343892af8ffde385434c5da33254ad94038f0e09c8cf644222ccc",
     "old": "d1d7ab585049f0342108b1b0657365eaa84363476d3e8137f096399b3f60bc95"
   },
   "Editor/OwnedTransport/CandidateOwnedWebSocketTransportClient.cs": {

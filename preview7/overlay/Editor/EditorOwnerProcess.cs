@@ -87,7 +87,8 @@ namespace Yukino.VRChatAgent
                 return code == 2 || code == 8 || code == 13; // ENOENT, ENOEXEC, EACCES
             if (site.Name == "StartWithCreateProcess" && (Environment.OSVersion.Platform == PlatformID.Win32NT ||
                 (linux && Type.GetType("Mono.Runtime") != null)))
-                return code == 2 || code == 3 || code == 5 || code == 193; // Win32 file/path/access/image refusal
+                return code == 2 || code == 3 || code == 5 || code == 193 ||
+                    (Environment.OSVersion.Platform == PlatformID.Win32NT && code == 216); // CreateProcess refused the executable's machine type.
             return false;
         }
         static bool StartDirectChild(Process child)

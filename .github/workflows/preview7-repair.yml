@@ -1,0 +1,42 @@
+name: Publish reviewed connection repair preview
+on:
+  push:
+    tags: ['hermes-preview-0.2.0-preview.7']
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'YukinoStuki2/VRchat_Agent' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      REPO: YukinoStuki2/VRchat_Agent
+      TAG: hermes-preview-0.2.0-preview.7
+      EDITOR: com.yukino.vrchat-agent-0.2.0-preview.7.zip
+      HOST: vrchat-agent-hermes-0.2.0-receipt.host.2.zip
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Recover frozen files without running the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/repair7"; mkdir "$dir"
+          curl -fLsS --retry 2 -o "$RUNNER_TEMP/prev.zip" "https://github.com/$REPO/releases/download/hermes-preview-0.2.0-preview.6/com.yukino.vrchat-agent-0.2.0-preview.6.zip"
+          printf '%s  %s\n' 65da28b3d69519fd58502bd1b7790e1962bae3cae30d6f06e0d42ee1214b3e83 "$RUNNER_TEMP/prev.zip" | sha256sum -c -
+          zstd -dq --patch-from="$RUNNER_TEMP/prev.zip" preview7/preview.6-to-.7.zst -o "$dir/$EDITOR"
+          cp "preview7/$HOST" preview7/vpm-entry.json "$dir/"
+          (cd "$dir" && sha256sum -c "$GITHUB_WORKSPACE/preview7/assets.sha256")
+      - name: Read back a new draft before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/repair7"
+          gh release create "$TAG" "$dir/$EDITOR" "$dir/$HOST" "$dir/vpm-entry.json" --repo "$REPO" --verify-tag --draft --prerelease --latest=false --title 'VRChat Agent preview.7 · 本地连接与关闭修复' --notes-file preview7/notes.md
+          gh release download "$TAG" --repo "$REPO" --dir "$RUNNER_TEMP/readback"
+          diff --recursive --brief "$dir" "$RUNNER_TEMP/readback"
+          gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease --latest=false

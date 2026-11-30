@@ -1,0 +1,45 @@
+name: Check preview.7 owned transport on Windows
+on:
+  push:
+    branches: ['preview7-owned-connection']
+permissions:
+  contents: read
+jobs:
+  windows-wire:
+    if: github.repository == 'YukinoStuki2/VRchat_Agent'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check certificate pin, registration and stop with a synthetic loopback peer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tls = 'preview7/checks/tls-tests/run.py'
+          python -X utf8 -IB $tls --package preview7/overlay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Codex console admission around the asynchronous preflight (process double)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe -fsSL --retry 2 -o "$env:RUNNER_TEMP/preview6.zip" 'https://github.com/YukinoStuki2/VRchat_Agent/releases/download/hermes-preview-0.2.0-preview.6/com.yukino.vrchat-agent-0.2.0-preview.6.zip'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 -IB preview7/checks/launcher-windows.py "$env:RUNNER_TEMP/preview6.zip" "$env:RUNNER_TEMP/fixture"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Recover the exact candidate and check shutdown ordering and real process refusal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $old = "$env:RUNNER_TEMP/preview6.zip"
+          $zip = "$env:RUNNER_TEMP/preview7.zip"
+          zstd -dq "--patch-from=$old" preview7/preview.6-to-.7.zst -o $zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 -IB preview7/checks/owner-order.py $zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 -IB preview7/checks/owner-start.py $zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

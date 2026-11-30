@@ -1,0 +1,19 @@
+"""Compile the two packaged owner classes and exercise real, private, test-child processes only."""
+import hashlib,json,os,shutil,subprocess as sp,sys,tempfile,zipfile
+from pathlib import Path
+here=Path(__file__).resolve().parent;pkg=Path(sys.argv[1]);assert __debug__
+with pkg.open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()==json.loads((here.parent/'vpm-entry.json').read_bytes())['zipSHA256']
+with tempfile.TemporaryDirectory() as tmp:
+    d=Path(tmp)
+    with zipfile.ZipFile(pkg) as z:
+        for n in ('EditorOwnerProcess.cs','EditorPeerChannel.cs'):(d/n).write_bytes(z.read('Editor/'+n))
+    shutil.copyfile(here/'OwnerStart.cs',d/'OwnerStart.cs')
+    (d/'bad.exe').write_bytes(b'not executable')
+    (d/'direct_python.py').write_text("import json,os,sys\nfrom pathlib import Path\nbad=Path('mode').read_text()=='no-child'\nprint(json.dumps(dict(selected=sys.executable,executable=str(Path('bad.exe').resolve()) if bad else sys.executable,windows=os.name=='nt')))\n",encoding='utf8')
+    (d/'editor_owner.py').write_text("import json\nfrom pathlib import Path\nassert input()=='start'\nif Path('mode').read_text()=='clean': print(json.dumps(dict(kind='stopped',phase='stopped',process_cleanup_complete=True,probe_cleanup_complete=True,probe_session_cleanup_confirmed=True)),flush=True)\n",encoding='utf8')
+    (d/'NuGet.Config').write_text('<configuration><packageSources><clear/></packageSources></configuration>')
+    (d/'Check.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><Reference Include="Newtonsoft.Json" HintPath="$(MSBuildBinPath)/Newtonsoft.Json.dll" /></ItemGroup></Project>')
+    sp.run(['dotnet','build','--disable-build-servers','--nologo','-v:q','-p:UseSharedCompilation=false'],cwd=d,timeout=100,check=True)
+    result=sp.run(['dotnet',d/'bin/Debug/net8.0/Check.dll',sys.executable],cwd=d,timeout=45,check=True,capture_output=True,text=True)
+    assert result.stdout.splitlines()==['PASS no-child','PASS no-receipt','PASS clean'],result.stdout
+    print(result.stdout,end='')

@@ -1,0 +1,78 @@
+{
+  "CANDIDATE_STATUS.md": {
+    "new": "cc6a8f24b209017e2b2722ad4ae245e95a2370a7054da306c7b4c50cf9730b9e",
+    "old": "d49495b275d4db66f8a9685f95b1aa6bfbf787cc4da4523cc7cf32a26b71cfdc"
+  },
+  "Editor/CandidateSession.cs": {
+    "new": "29f329522af2d610516a112e7051b8e4cb15128eb8a267be89d090432e48f017",
+    "old": "94919be1e35f0b65ba8a080e272057c640491e4b0065165da37de3ca1fa50020"
+  },
+  "Editor/CandidateWindow.cs": {
+    "new": "57d7ff5aee8e190ce3b882467ac2aeae92bcaf27c4b821f00573eaa13bad58ef",
+    "old": "552630e796f29dc525e3cbc43783df33284dbf6805e1a0fafe2e60e258d1bf16"
+  },
+  "Editor/Core/CandidateGate.cs": {
+    "new": "b93b803f7e2f46ce1afa54bfcf79d5e9a42f64ae1759ce77fc2ee1ccdbbb62c9",
+    "old": "f6243b021e444ed89db6d50b3f34451a526fcdc34f57cb9cc71fce5ac7a7e78b"
+  },
+  "Editor/Core/MaterialCandidateGate.cs": {
+    "new": "168540502e52ab0c812e05d1657ee8b3affd54bcebd6d2ddcdf27d37b0eb2cd3",
+    "old": "39c7a9110ad938a414e19987429302debc4e1475ef1e5171cbde3c9bbc5e29db"
+  },
+  "Editor/EditorOwnerProcess.cs": {
+    "new": "6159e560544963f1b40e5fef277e6b5ccee297c321ea48f59cd0c1bc848f919c",
+    "old": "d1d7ab585049f0342108b1b0657365eaa84363476d3e8137f096399b3f60bc95"
+  },
+  "Editor/OwnedTransport/CandidateOwnedWebSocketTransportClient.cs": {
+    "new": "2af0fcf3a95a22fa9ff2f708b658b16480b665e6ae0fa92d7bbebce1a780f280",
+    "old": "b06451f2f385bd2e312447a82affdfcbfd5ed7924c4816db9057811855c07a9b"
+  },
+  "Editor/OwnedTransport/OwnedPinnedWss.cs": {
+    "new": "76dc4ef4bf66d118952839abfa0c5ddac5b0d741b41d941f464687a2663c050f",
+    "old": null
+  },
+  "Editor/OwnedTransport/OwnedPinnedWss.cs.meta": {
+    "new": "718d344a73342d1aeee75d834ae83d6fde0f66b2d74afbae0dad4f4f5885a386",
+    "old": null
+  },
+  "Editor/OwnedTransport/PROVENANCE.json": {
+    "new": "9643d7544983094fd648a96821526e3614cd2db9512c3fdcee6a92856d46eb1e",
+    "old": "6a22797909ba04f8cabf671bbe54cee660615c0e9594770fceef7e91b9df2721"
+  },
+  "Editor/UnityMaterialCandidateBackend.cs": {
+    "new": "c833cec20e8d3e76d574ea2e97a4fee5aa7acbd8bc045710403d167e4687c03c",
+    "old": "daa90ace8a29d37c4edb5f99b52902f4db5d780d772bb39c51ece0f1b555f7e9"
+  },
+  "README.md": {
+    "new": "eee2bab164032c8acb2a38bc2a9648a923f2c5f2bd1a21e462d0b0e4bf4c73d1",
+    "old": "90e101506f01870c99dee63d1d2b91c78d42ac5fd543a2d452a44dc5843326c2"
+  },
+  "Runtime~/launcher/codex_local.py": {
+    "new": "9b6caf5d2101b2dd7cd7813c7f497f407dbc67d24d3c9128123068de871f2cc9",
+    "old": "ddd4decdbcac677017021cca9d600abbc7492079c7af694d5915c3bfeae0c8c5"
+  },
+  "Runtime~/launcher/editor_owner.py": {
+    "new": "f7a0fce6bcd8bce48b045b65e0fccf975e8d38483c8499b710c285a73e005bf2",
+    "old": "c1ded3da0201dec2cabd55a2e0c1f4884932653825b6138a322b8ea3e3ecd2bc"
+  },
+  "Runtime~/launcher/owned_run.py": {
+    "new": "bdf48e26e13c5bbf9d5002b24abea84978c0d96e6fa4199c885f0bec2bc7b495",
+    "old": "11c9b84a83e42ab94bef3859aa8605275e13574a90645d03a175bb66a96ee63f"
+  },
+  "Runtime~/portable-launch.json": {
+    "new": "bd165097397f5141be1d132e5abd25239019a793a34af939e4593c64cf4b3c52",
+    "old": "0fd06af69f450b98905bedf9c3e345606a99baff9a73823f9e1cbf240f1c63f5"
+  },
+  "Runtime~/runtime/candidate_runtime.py": {
+    "new": "cf1fe92143de9d359ea240391e24b7045c72d5deea48938e4f192691f770e108",
+    "old": "25c042557b13ddd2016db56e554ccd2acc357bded2f60e26fdd3b735bec888b1"
+  },
+  "Runtime~/runtime/owned_probe.py": {
+    "new": "5670f952dcc752061847d4c443e5971862ee1329a17375a7163d6303c02576e3",
+    "old": "571316ecb0b07696368005d1d0b2f84a34cd6ae68abdf5893a2f6d54f086687b"
+  },
+  "package.json": {
+    "new": "3fcb3704673d33ffc7b98f16257aeabfd94099d042c543d38c4830b9182c9c68",
+    "old": "5e37910f6bd9bb8d8dffcc2abc9af0142fe77cc73d0eeeded5d8720a60c86856"
+  }
+}

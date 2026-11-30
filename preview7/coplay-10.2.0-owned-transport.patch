@@ -1,0 +1,610 @@
+--- a/Editor/OwnedTransport/CandidateOwnedWebSocketTransportClient.cs
++++ b/Editor/OwnedTransport/CandidateOwnedWebSocketTransportClient.cs
+@@ -22,7 +22,7 @@
+     /// Handles registration, keep-alives, and command dispatch back into Unity via
+     /// <see cref="TransportCommandDispatcher"/>.
+     /// </summary>
+-    public class WebSocketTransportClient : IMcpTransportClient, IDisposable
++    public sealed partial class CandidateOwnedWebSocketTransportClient : IMcpTransportClient, IDisposable
+     {
+         private const string TransportDisplayName = "websocket";
+         private static readonly TimeSpan[] ReconnectSchedule =
+@@ -40,11 +40,13 @@
+         private static readonly TimeSpan DefaultCommandTimeout = TimeSpan.FromSeconds(30);
+ 
+         private readonly IToolDiscoveryService _toolDiscoveryService;
+-        private ClientWebSocket _socket;
++        private WebSocket _socket;
+         private CancellationTokenSource _lifecycleCts;
+         private CancellationTokenSource _connectionCts;
+         private Task _receiveTask;
+         private Task _keepAliveTask;
++        // Single receive-loop writer; shutdown reads this only after the loop exits.
++        private Task _ownedDiscovery = Task.CompletedTask;
+         private readonly SemaphoreSlim _sendLock = new(1, 1);
+ 
+         private Uri _endpointUri;
+@@ -57,11 +59,35 @@
+         private TimeSpan _socketKeepAliveInterval = DefaultKeepAliveInterval;
+         private volatile bool _isConnected;
+         private int _isReconnectingFlag;
+-        private TransportState _state = TransportState.Disconnected(TransportDisplayName, "Transport not started");
++        private volatile TransportState _state = TransportState.Disconnected(TransportDisplayName, "Transport not started");
+         private string _apiKey;
+         private bool _disposed;
+-
+-        public WebSocketTransportClient(IToolDiscoveryService toolDiscoveryService = null)
++        private readonly Uri _ownedEndpoint;
++        private readonly string _ownedBearer;
++        private readonly byte[] _ownedPin;
++        private readonly Func<string, JObject, object> _ownedDispatch;
++        private int _ownedStarted;
++
++        // Explicit local-owner API. No discovery, preferences or shared manager.
++        // Pin must come from trusted bootstrap, never TOFU or a network response.
++        public CandidateOwnedWebSocketTransportClient(Uri endpoint, string bearer, byte[] certificateSha256,
++            Func<string, JObject, object> dispatch)
++        {
++            if (endpoint == null || !endpoint.IsAbsoluteUri || endpoint.Scheme != "wss" ||
++                endpoint.Host != "127.0.0.1" || endpoint.Port < 1024 ||
++                !string.Equals(endpoint.OriginalString, endpoint.AbsoluteUri, StringComparison.Ordinal) ||
++                endpoint.UserInfo != "" || endpoint.Query != "" || endpoint.Fragment != "" ||
++                endpoint.AbsolutePath != "/hub/plugin" || string.IsNullOrEmpty(bearer) ||
++                bearer.Length > 16384 || !IsBearerToken(bearer) ||
++                certificateSha256 == null || certificateSha256.Length != 32 || dispatch == null)
++                throw new ArgumentException("owned_transport_options_invalid");
++            _ownedEndpoint = endpoint;
++            _ownedBearer = bearer;
++            _ownedPin = (byte[])certificateSha256.Clone();
++            _ownedDispatch = dispatch;
++        }
++
++        private CandidateOwnedWebSocketTransportClient(IToolDiscoveryService toolDiscoveryService = null)
+         {
+             _toolDiscoveryService = toolDiscoveryService;
+         }
+@@ -79,15 +105,16 @@
+ 
+         public async Task<bool> StartAsync()
+         {
++            if (_ownedEndpoint != null && (_disposed || Interlocked.Exchange(ref _ownedStarted, 1) != 0)) return false;
+             // Capture identity values on the main thread before any async context switching
+             _projectName = ProjectIdentityUtility.GetProjectName();
+             _projectHash = ProjectIdentityUtility.GetProjectHash();
+             _unityVersion = Application.unityVersion;
+-            _apiKey = HttpEndpointUtility.IsRemoteScope()
++            _apiKey = _ownedEndpoint == null && HttpEndpointUtility.IsRemoteScope()
+                 ? EditorPrefs.GetString(EditorPrefKeys.ApiKey, string.Empty)
+                 : string.Empty;
+ 
+-            if (HttpEndpointUtility.IsRemoteScope()
++            if (_ownedEndpoint == null && HttpEndpointUtility.IsRemoteScope()
+                 && !HttpEndpointUtility.IsCurrentRemoteUrlAllowed(out string remoteUrlError))
+             {
+                 string message = remoteUrlError ?? "HTTP Remote URL is not allowed by current security settings.";
+@@ -111,26 +138,34 @@
+                 }
+             }
+ 
++            if (_ownedEndpoint != null) return await StartPinnedAsync().ConfigureAwait(false);
+             await StopAsync();
+ 
+             _lifecycleCts = new CancellationTokenSource();
+-            _endpointUri = BuildWebSocketUri(HttpEndpointUtility.GetBaseUrl());
++            _endpointUri = _ownedEndpoint ?? BuildWebSocketUri(HttpEndpointUtility.GetBaseUrl());
+             _sessionId = null;
+ 
+-            if (!await EstablishConnectionAsync(_lifecycleCts.Token))
++            var startToken = _lifecycleCts.Token;
++            if (!await EstablishConnectionAsync(startToken) ||
++                (_ownedEndpoint != null && (startToken.IsCancellationRequested || _socket == null || _socket.State != WebSocketState.Open)))
+             {
+                 await StopAsync();
+                 return false;
+             }
+ 
+             // State is connected but session ID might be pending until 'registered' message
+-            _state = TransportState.Connected(TransportDisplayName, sessionId: "pending", details: _endpointUri.ToString());
++            _state = TransportState.Connected(TransportDisplayName, sessionId: _ownedEndpoint != null ? (_sessionId ?? "pending") : "pending", details: _endpointUri.ToString());
+             _isConnected = true;
+             return true;
+         }
+ 
+         public async Task StopAsync()
+         {
++            if (_ownedEndpoint != null)
++            {
++                await StopPinnedAsync().ConfigureAwait(false);
++                return;
++            }
+             if (_lifecycleCts == null)
+             {
+                 return;
+@@ -175,6 +210,7 @@
+         /// </summary>
+         public void ForceStop()
+         {
++            if (_ownedEndpoint != null) { AbortPinned(); return; }
+             try { _lifecycleCts?.Cancel(); } catch { }
+             try { _connectionCts?.Cancel(); } catch { }
+ 
+@@ -218,7 +254,7 @@
+             }
+             catch (Exception ex)
+             {
+-                McpLog.Warn($"[WebSocket] Verify ping failed: {ex.Message}");
++                McpLog.Warn(_ownedEndpoint != null ? "owned_wss_verify_failed" : $"[WebSocket] Verify ping failed: {ex.Message}");
+                 return false;
+             }
+         }
+@@ -237,7 +273,7 @@
+             }
+             catch (Exception ex)
+             {
+-                McpLog.Warn($"[WebSocket] Dispose failed to stop cleanly: {ex.Message}");
++                McpLog.Warn(_ownedEndpoint != null ? "owned_wss_stop_failed" : $"[WebSocket] Dispose failed to stop cleanly: {ex.Message}");
+             }
+ 
+             _sendLock?.Dispose();
+@@ -263,18 +299,19 @@
+                 connectionToken.ThrowIfCancellationRequested();
+ 
+                 _socket?.Dispose();
+-                _socket = new ClientWebSocket();
+-                _socket.Options.KeepAliveInterval = _socketKeepAliveInterval;
++                var clientSocket = new ClientWebSocket();
++                _socket = clientSocket;
++                clientSocket.Options.KeepAliveInterval = _socketKeepAliveInterval;
+ 
+                 // Add API key header if configured (for remote-hosted mode)
+                 if (!string.IsNullOrEmpty(_apiKey))
+                 {
+-                    _socket.Options.SetRequestHeader(AuthConstants.ApiKeyHeader, _apiKey);
++                    clientSocket.Options.SetRequestHeader(AuthConstants.ApiKeyHeader, _apiKey);
+                 }
+ 
+                 try
+                 {
+-                    await _socket.ConnectAsync(candidate, connectionToken).ConfigureAwait(false);
++                    await clientSocket.ConnectAsync(candidate, connectionToken).ConfigureAwait(false);
+                     connectedEndpoint = candidate;
+                     break;
+                 }
+@@ -395,13 +432,15 @@
+                 }
+                 catch (WebSocketException wse)
+                 {
+-                    McpLog.Warn($"[WebSocket] Receive loop error: {wse.Message}");
++                    if (_ownedStopped) break;
++                    McpLog.Warn(_ownedEndpoint != null ? "owned_wss_receive_closed" : $"[WebSocket] Receive loop error: {wse.Message}");
+                     await HandleSocketClosureAsync(wse.Message).ConfigureAwait(false);
+                     break;
+                 }
+                 catch (Exception ex)
+                 {
+-                    McpLog.Warn($"[WebSocket] Unexpected receive error: {ex.Message}");
++                    if (_ownedStopped) break;
++                    McpLog.Warn(_ownedEndpoint != null ? "owned_wss_receive_failed" : $"[WebSocket] Unexpected receive error: {ex.Message}");
+                     await HandleSocketClosureAsync(ex.Message).ConfigureAwait(false);
+                     break;
+                 }
+@@ -464,7 +503,7 @@
+             }
+             catch (Exception ex)
+             {
+-                McpLog.Warn($"[WebSocket] Invalid JSON payload: {ex.Message}");
++                McpLog.Warn(_ownedEndpoint != null ? "owned_wss_invalid_message" : $"[WebSocket] Invalid JSON payload: {ex.Message}");
+                 return;
+             }
+ 
+@@ -479,7 +518,10 @@
+                     await HandleRegisteredAsync(payload, token).ConfigureAwait(false);
+                     break;
+                 case "execute":
+-                    await HandleExecuteAsync(payload, token).ConfigureAwait(false);
++                    if (_ownedEndpoint != null)
++                        await ScheduleOwnedExecuteAsync(payload, token).ConfigureAwait(false);
++                    else
++                        await HandleExecuteAsync(payload, token).ConfigureAwait(false);
+                     break;
+                 case "ping":
+                     await SendPongAsync(token).ConfigureAwait(false);
+@@ -510,11 +552,28 @@
+ 
+         private async Task HandleRegisteredAsync(JObject payload, CancellationToken token)
+         {
++            token.ThrowIfCancellationRequested();
++            if (_ownedEndpoint != null)
++            {
++                lock (_ownedLock)
++                {
++                    if (_ownedStopped) return;
++                    var id = payload.Value<string>("session_id");
++                    if (_sessionId == null && !string.IsNullOrEmpty(id) && id != "pending")
++                    {
++                        _sessionId = id;
++                        _state = TransportState.Connected(TransportDisplayName, sessionId: id, details: _endpointUri.ToString());
++                        return; // Owned clients do not discover or register global tools.
++                    }
++                }
++                AbortPinned();
++                return;
++            }
+             string newSessionId = payload.Value<string>("session_id");
+             if (!string.IsNullOrEmpty(newSessionId))
+             {
+                 _sessionId = newSessionId;
+-                ProjectIdentityUtility.SetSessionId(_sessionId);
++                if (_ownedEndpoint == null) ProjectIdentityUtility.SetSessionId(_sessionId);
+                 _state = TransportState.Connected(TransportDisplayName, sessionId: _sessionId, details: _endpointUri.ToString());
+                 McpLog.Info($"[WebSocket] Registered with session ID: {_sessionId}", false);
+ 
+@@ -597,6 +656,42 @@
+             }
+         }
+ 
++        // Only the existing cooperative discovery job may outlive a receive turn.
++        // Never queue business commands or run editor handlers on a worker thread.
++        private Task ScheduleOwnedExecuteAsync(JObject payload, CancellationToken token)
++        {
++            string name = (string)payload["name"];
++            var args = payload["params"] as JObject;
++            string kind = args?["kind"]?.Type == JTokenType.String ? (string)args["kind"] : null;
++            var body = args?["body"] as JObject;
++            if (!_ownedDiscovery.IsCompleted)
++            {
++                bool control = body != null && body.Count == 0 && IsOwnedRoute(name) &&
++                    (kind == "stop" || (name == "vrchat_agent_dispatch" && kind == "status"));
++                if (!control)
++                    return SendJsonAsync(new JObject { ["type"] = "command_result", ["id"] = (string)payload["id"],
++                        ["result"] = new JObject { ["status"] = "error", ["error"] = "owned_command_busy" } }, token);
++            }
++            else if (name == "vrchat_agent_dispatch" && kind == "execute" &&
++                     body?["command"]?.Type == JTokenType.String && (string)body["command"] == "get_tests")
++            {
++                _ownedDiscovery = RunOwnedDiscoveryAsync(payload, token);
++                return Task.CompletedTask;
++            }
++            return HandleExecuteAsync(payload, token); // same main-thread and local grant checks
++        }
++
++        private async Task RunOwnedDiscoveryAsync(JObject payload, CancellationToken token)
++        {
++            try { await HandleExecuteAsync(payload, token).ConfigureAwait(false); }
++            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
++            catch (Exception) { AbortPinned(); } // failed result write: fail closed, never reconnect
++        }
++
++        private static bool IsOwnedRoute(string name) =>
++            name == "vrchat_agent_dispatch" || name == "vrchat_agent_material_dispatch" ||
++            name == "vrchat_agent_script_dispatch" || name == "vrchat_agent_visual_dispatch";
++
+         private async Task HandleExecuteAsync(JObject payload, CancellationToken token)
+         {
+             string commandId = payload.Value<string>("id");
+@@ -621,14 +716,38 @@
+             {
+                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                 timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds)));
+-                responseJson = await TransportCommandDispatcher.ExecuteCommandJsonAsync(commandEnvelope.ToString(Formatting.None), timeoutCts.Token).ConfigureAwait(false);
++                if (_ownedEndpoint == null)
++                    responseJson = await TransportCommandDispatcher.ExecuteCommandJsonAsync(commandEnvelope.ToString(Formatting.None), timeoutCts.Token).ConfigureAwait(false);
++                else
++                {
++                    if (!IsOwnedRoute(commandName))
++                        throw new InvalidOperationException("owned_command_denied");
++                    var commandToken = timeoutCts.Token;
++                    // Coplay can cancel its posting Task even after Invoke has entered.
++                    // Cancel an unstarted post, but never lose an entered handler's
++                    // completion (including the discovery Task it hands back).
++                    using var queued = new CancellationTokenSource();
++                    using var cancelQueued = commandToken.Register(queued.Cancel);
++                    var response = await TransportCommandDispatcher.RunOnMainThreadAsync(() =>
++                    {
++                        cancelQueued.Dispose();
++                        commandToken.ThrowIfCancellationRequested();
++                        if (!_isConnected || string.IsNullOrEmpty(_sessionId)) throw new InvalidOperationException("owned_disconnected");
++                        return _ownedDispatch(commandName, parameters);
++                    }, queued.Token).ConfigureAwait(false);
++                    // The local delegate can return the owned non-cached discovery task.
++                    // Await actual completion/cleanup; cancellation is not cleanup proof.
++                    if (response is Task<object> pending) response = await pending.ConfigureAwait(false);
++                    timeoutCts.Token.ThrowIfCancellationRequested();
++                    responseJson = JsonConvert.SerializeObject(new { status = "success", result = response });
++                }
+             }
+             catch (OperationCanceledException)
+             {
+                 responseJson = JsonConvert.SerializeObject(new
+                 {
+                     status = "error",
+-                    error = $"Command '{commandName}' timed out after {timeoutSeconds} seconds"
++                    error = _ownedEndpoint != null ? "owned_command_cancelled" : $"Command '{commandName}' timed out after {timeoutSeconds} seconds"
+                 });
+             }
+             catch (Exception ex)
+@@ -636,7 +755,7 @@
+                 responseJson = JsonConvert.SerializeObject(new
+                 {
+                     status = "error",
+-                    error = ex.Message
++                    error = _ownedEndpoint != null ? "owned_command_failed" : ex.Message
+                 });
+             }
+ 
+@@ -683,7 +802,8 @@
+                 }
+                 catch (Exception ex)
+                 {
+-                    McpLog.Warn($"[WebSocket] Keep-alive failed: {ex.Message}");
++                    if (_ownedStopped) break;
++                    McpLog.Warn(_ownedEndpoint != null ? "owned_wss_keepalive_failed" : $"[WebSocket] Keep-alive failed: {ex.Message}");
+                     await HandleSocketClosureAsync(ex.Message).ConfigureAwait(false);
+                     break;
+                 }
+@@ -744,6 +864,7 @@
+ 
+         private async Task HandleSocketClosureAsync(string reason)
+         {
++            if (_ownedEndpoint != null) { ForceStop(); return; }
+             // Capture stack trace for debugging disconnection triggers
+             var stackTrace = new System.Diagnostics.StackTrace(true);
+             McpLog.Debug($"[WebSocket] HandleSocketClosureAsync called. Reason: {reason}\nStack trace:\n{stackTrace}");
+--- /dev/null
++++ b/Editor/OwnedTransport/OwnedPinnedWss.cs
+@@ -0,0 +1,255 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Net;
++using System.Net.Security;
++using System.Net.Sockets;
++using System.Net.WebSockets;
++using System.Security.Authentication;
++using System.Security.Cryptography;
++using System.Security.Cryptography.X509Certificates;
++using System.Text;
++using System.Threading;
++using System.Threading.Tasks;
++using MCPForUnity.Editor.Helpers;
++
++namespace MCPForUnity.Editor.Services.Transport.Transports
++{
++    public sealed partial class CandidateOwnedWebSocketTransportClient
++    {
++        readonly object _ownedLock = new object();
++        readonly TaskCompletionSource<bool> _abortDone = NewCompletion();
++        TaskCompletionSource<bool> _startupDone;
++        volatile bool _ownedStopped;
++        Socket _ownedTcp;
++
++        static TaskCompletionSource<bool> NewCompletion() =>
++            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++
++        static bool IsBearerToken(string token)
++        {
++            bool padding = false;
++            foreach (char ch in token)
++            {
++                if (ch == '=') { padding = true; continue; }
++                if (padding || !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' ||
++                    ch >= '0' && ch <= '9' || "-._~+/".IndexOf(ch) >= 0)) return false;
++            }
++            return token.Length > 0 && token[0] != '=';
++        }
++
++        bool MatchesLeaf(X509Certificate leaf)
++        {
++            if (leaf == null) return false;
++            using var sha = SHA256.Create();
++            var digest = sha.ComputeHash(leaf.GetRawCertData());
++            int diff = 0;
++            for (int i = 0; i < digest.Length; ++i) diff |= digest[i] ^ _ownedPin[i];
++            return diff == 0;
++        }
++
++        // Mono's managed ClientWebSocket creates SslStream without forwarding the
++        // options callback. Own TLS and the HTTP upgrade; use framework WS framing.
++        async Task<bool> StartPinnedAsync()
++        {
++            CancellationToken lifetime;
++            lock (_ownedLock)
++            {
++                if (_ownedStopped) return false;
++                _endpointUri = _ownedEndpoint;
++                _lifecycleCts = new CancellationTokenSource();
++                lifetime = _lifecycleCts.Token;
++                _startupDone = NewCompletion();
++            }
++            string stage = "owned_wss_tcp_failed";
++            int pinVerdict = 0;
++            WebSocket ws = null;
++            SslStream tls = null;
++            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
++            try
++            {
++                deadline.CancelAfter(TimeSpan.FromSeconds(10));
++                Socket tcp;
++                lock (_ownedLock)
++                {
++                    if (_ownedStopped) throw new OperationCanceledException();
++                    tcp = _ownedTcp = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
++                }
++                // Old Mono does not reliably interrupt connect/TLS reads with a token alone.
++                using var interrupt = deadline.Token.Register(tcp.Dispose);
++                await tcp.ConnectAsync(new IPEndPoint(IPAddress.Loopback, _ownedEndpoint.Port)).ConfigureAwait(false);
++                stage = "owned_wss_tls_failed";
++                tls = new SslStream(new NetworkStream(tcp, ownsSocket: true), false, (_, leaf, chain, errors) =>
++                {
++                    bool match = MatchesLeaf(leaf);
++                    Interlocked.Exchange(ref pinVerdict, match ? 1 : -1);
++                    return match;
++                });
++                await tls.AuthenticateAsClientAsync("127.0.0.1", null, SslProtocols.Tls12, false).ConfigureAwait(false);
++                // A successful handshake without proof from this stream is not authority.
++                stage = "owned_wss_pin_unconfirmed";
++                if (Volatile.Read(ref pinVerdict) != 1 || !tls.IsAuthenticated || !tls.IsEncrypted || !MatchesLeaf(tls.RemoteCertificate))
++                    throw new AuthenticationException();
++                stage = "owned_wss_upgrade_failed";
++                await UpgradeAsync(tls, deadline.Token).ConfigureAwait(false);
++                ws = WebSocket.CreateFromStream(tls, false, null, _socketKeepAliveInterval);
++                tls = null; // WebSocket now owns the stream.
++                lock (_ownedLock)
++                {
++                    if (_ownedStopped) throw new OperationCanceledException();
++                    _socket = ws;
++                    ws = null; // Only AbortPinned disposes the published WebSocket.
++                }
++                stage = "owned_wss_register_failed";
++                await SendRegisterAsync(deadline.Token).ConfigureAwait(false);
++                deadline.CancelAfter(Timeout.Infinite);
++                lock (_ownedLock)
++                {
++                    deadline.Token.ThrowIfCancellationRequested();
++                    if (_ownedStopped) throw new OperationCanceledException();
++                    _state = TransportState.Connected(TransportDisplayName, sessionId: "pending", details: _endpointUri.AbsoluteUri);
++                    _isConnected = true;
++                    StartBackgroundLoops(lifetime);
++                }
++                return true;
++            }
++            catch (Exception)
++            {
++                string error;
++                lock (_ownedLock)
++                {
++                    error = _ownedStopped ? "owned_wss_cancelled" : deadline.IsCancellationRequested ? "owned_wss_timeout" :
++                        Volatile.Read(ref pinVerdict) < 0 ? "owned_wss_pin_mismatch" : stage;
++                    _state = TransportState.Disconnected(TransportDisplayName, error);
++                }
++                AbortPinned();
++                ws?.Dispose(); tls?.Dispose();
++                McpLog.Error(error); // Never log the request, peer response, pin, or exception text.
++                return false;
++            }
++            finally { _startupDone.TrySetResult(true); }
++        }
++
++        void AbortPinned()
++        {
++            CancellationTokenSource lifetime;
++            WebSocket ws;
++            Socket tcp;
++            lock (_ownedLock)
++            {
++                if (_ownedStopped) return;
++                _ownedStopped = true;
++                _isConnected = false;
++                _state = TransportState.Disconnected(TransportDisplayName, _state.IsConnected ? null : _state.Error);
++                lifetime = _lifecycleCts; ws = _socket; tcp = _ownedTcp;
++            }
++            try
++            {
++                try { lifetime?.Cancel(); }
++                finally
++                {
++                    try { tcp?.Dispose(); }
++                    finally { try { ws?.Abort(); } finally { ws?.Dispose(); } }
++                }
++                _abortDone.TrySetResult(true);
++            }
++            catch (Exception)
++            {
++                McpLog.Error("owned_wss_cleanup_failed");
++                _abortDone.TrySetException(new IOException("owned_wss_cleanup_failed"));
++            }
++        }
++
++        async Task StopPinnedAsync()
++        {
++            AbortPinned();
++            await _abortDone.Task.ConfigureAwait(false);
++            if (_startupDone != null) await _startupDone.Task.ConfigureAwait(false);
++            // Abort never erases these tasks. Concurrent Stop/remote-close callers
++            // must all observe actual loop exit, not just a closed socket.
++            if (_receiveTask != null) await _receiveTask.ConfigureAwait(false);
++            await _ownedDiscovery.ConfigureAwait(false); // actual gate/iterator cleanup, not socket close
++            if (_keepAliveTask != null) await _keepAliveTask.ConfigureAwait(false);
++            lock (_ownedLock)
++            {
++                _lifecycleCts?.Dispose(); _lifecycleCts = null;
++                _socket = null; _ownedTcp = null;
++            }
++        }
++
++        async Task UpgradeAsync(SslStream tls, CancellationToken token)
++        {
++            token.ThrowIfCancellationRequested();
++            var nonce = new byte[16];
++            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(nonce);
++            string key = Convert.ToBase64String(nonce);
++            string expected;
++            using (var sha = SHA1.Create()) // RFC 6455 accept calculation, not certificate trust.
++                expected = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
++            byte[] request = Encoding.ASCII.GetBytes("GET /hub/plugin HTTP/1.1\r\nHost: " + _ownedEndpoint.Authority +
++                "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key +
++                "\r\nAuthorization: Bearer " + _ownedBearer + "\r\n\r\n");
++            try { await tls.WriteAsync(request, 0, request.Length, token).ConfigureAwait(false); }
++            finally { Array.Clear(request, 0, request.Length); }
++
++            // Never read past CRLFCRLF: the first frame may share the same TLS record.
++            byte[] header = new byte[8192];
++            for (int n = 0; n < header.Length; n++)
++            {
++                if (await tls.ReadAsync(header, n, 1, token).ConfigureAwait(false) != 1) break;
++                if (n >= 3 && header[n-3] == 13 && header[n-2] == 10 && header[n-1] == 13 && header[n] == 10)
++                {
++                    if (ValidUpgrade(header, n-3, expected)) return;
++                    break;
++                }
++            }
++            throw new InvalidDataException();
++        }
++
++        static bool HttpToken(string value)
++        {
++            if (value.Length == 0) return false;
++            foreach (char ch in value)
++                if (!char.IsLetterOrDigit(ch) && "!#$%&'*+-.^_`|~".IndexOf(ch) < 0) return false;
++            return true;
++        }
++
++        static bool HasUpgradeToken(string value)
++        {
++            bool found = false;
++            foreach (string item in value.Split(','))
++            {
++                string token = item.Trim(' ', '\t');
++                if (!HttpToken(token) || token.Equals("close", StringComparison.OrdinalIgnoreCase)) return false;
++                if (token.Equals("upgrade", StringComparison.OrdinalIgnoreCase)) found = true;
++            }
++            return found;
++        }
++
++        static bool ValidUpgrade(byte[] buf, int length, string expected)
++        {
++            for (int i = 0; i < length; i++)
++            {
++                byte b = buf[i];
++                if (b == 13 && i+1 < length && buf[i+1] == 10) { i++; continue; }
++                if (b != 9 && (b < 32 || b > 126)) return false;
++            }
++            var lines = Encoding.ASCII.GetString(buf, 0, length).Split(new[] { "\r\n" }, StringSplitOptions.None);
++            if (lines.Length > 65 || !lines[0].StartsWith("HTTP/1.1 101 ", StringComparison.Ordinal)) return false;
++            var fields = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
++            for (int i = 1; i < lines.Length; i++)
++            {
++                int colon = lines[i].IndexOf(':');
++                if (colon <= 0) return false;
++                string name = lines[i].Substring(0,colon);
++                if (!HttpToken(name) || fields.ContainsKey(name)) return false;
++                fields.Add(name, lines[i].Substring(colon+1).Trim(' ', '\t'));
++            }
++            return fields.TryGetValue("Upgrade", out var u) && string.Equals(u, "websocket", StringComparison.OrdinalIgnoreCase) &&
++                fields.TryGetValue("Connection", out var c) && HasUpgradeToken(c) &&
++                fields.TryGetValue("Sec-WebSocket-Accept", out var a) && a == expected &&
++                !fields.ContainsKey("Sec-WebSocket-Extensions") && !fields.ContainsKey("Sec-WebSocket-Protocol") &&
++                !fields.ContainsKey("Transfer-Encoding") && !fields.ContainsKey("Content-Length");
++        }
++    }
++}

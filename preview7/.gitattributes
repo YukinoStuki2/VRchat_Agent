@@ -1,0 +1,4 @@
+# These checks compare packaged source bytes on Windows as well as Linux.
+* -text
+*.zip binary
+*.zst binary

@@ -31,15 +31,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -X utf8 -IB preview7/checks/launcher-windows.py "$env:RUNNER_TEMP/preview6.zip" "$env:RUNNER_TEMP/fixture"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Recover the exact candidate and check shutdown ordering and real process refusal
+      - name: Locate zstd and recover the exact candidate
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $old = "$env:RUNNER_TEMP/preview6.zip"
           $zip = "$env:RUNNER_TEMP/preview7.zip"
+          $tool = Get-Command zstd -ErrorAction SilentlyContinue
+          if ($null -eq $tool) { throw 'zstd.exe is required for the frozen binary delta' }
+          Write-Host "zstd: $($tool.Source)"
           zstd -dq "--patch-from=$old" preview7/preview.6-to-.7.zst -o $zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -X utf8 -IB preview7/checks/owner-order.py $zip
+          if (-not (Test-Path $zip)) { throw 'candidate ZIP was not reconstructed' }
+      - name: Check packaged shutdown ordering
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -X utf8 -IB preview7/checks/owner-order.py "$env:RUNNER_TEMP/preview7.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -X utf8 -IB preview7/checks/owner-start.py $zip
+      - name: Check packaged real process refusal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -X utf8 -IB preview7/checks/owner-start.py "$env:RUNNER_TEMP/preview7.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

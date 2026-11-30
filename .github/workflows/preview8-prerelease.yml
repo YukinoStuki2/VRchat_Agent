@@ -1,13 +1,14 @@
-name: Publish frozen G3 preview.8 prerelease
+name: Recover the approved preview.8 prerelease
 'on':
   push:
-    tags: ['hermes-preview-0.2.0-preview.8']
+    branches: ['preview8-vcc-publisher']
 permissions: {}
 concurrency:
   group: publish-hermes-preview-0.2.0-preview.8
   cancel-in-progress: false
 env:
   TAG: hermes-preview-0.2.0-preview.8
+  SOURCE_SHA: df920b7784091dc81dee978ab287d8856aaec576
   BRANCH: preview8-connection-diagnostics
   ZIP: com.yukino.vrchat-agent-0.2.0-preview.8.zip
   ZIP_SHA: e97a1944b4c4263c352a777772cfad4308dbaae8f79c5916573a522322e64cbb
@@ -26,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - name: Recover and verify the frozen G3 package on a read-only runner
         run: |
@@ -55,25 +56,27 @@ jobs:
           mkdir assets8
           curl -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o preview7.zip "$BASE_URL"
           contents="repos/$GITHUB_REPOSITORY/contents/preview8"
-          gh api -H 'Accept: application/vnd.github.raw+json' "$contents/preview.7-to-.8.zst?ref=$GITHUB_SHA" > delta.zst
+          curl -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o delta.zst "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$SOURCE_SHA/preview8/preview.7-to-.8.zst"
           printf '%s  %s\n' 858b4d340d3e7223dc7bef45e0e9164335a34acc1f30ac88d37c8af87174a450 preview7.zip f106b74e39a0d5d4bf336fc1af45b3def6981c67b2037289f37fafba66ab16e6 delta.zst | sha256sum --strict -c -
           zstd -qd --patch-from=preview7.zip delta.zst -o "assets8/$ZIP"
-          gh api -H 'Accept: application/vnd.github.raw+json' "$contents/vpm-entry.json?ref=$GITHUB_SHA" > assets8/vpm-entry.json
+          gh api -H 'Accept: application/vnd.github.raw+json' "$contents/vpm-entry.json?ref=$SOURCE_SHA" > assets8/vpm-entry.json
       - name: Gate the draft and publication on the same CI attempt, refs and G3 bytes
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVED_SHA: ${{ vars.PREVIEW8_APPROVED_SHA }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/tags/$TAG"
-          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$APPROVED_SHA" ]]
+          test "$GITHUB_REF" = 'refs/heads/preview8-vcc-publisher'
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA" == "$APPROVED_SHA" ]]
           [[ "${GITHUB_REPOSITORY,,}" == 'yukinostuki2/vrchat_agent' && "$GITHUB_RUN_ATTEMPT" == 1 ]]
           repo="repos/$GITHUB_REPOSITORY"; api="$repo/actions"; releases="$repo/releases"
           dir="$RUNNER_TEMP/assets8"; back="$RUNNER_TEMP/readback"
           # Server timestamps, not commit dates or the local runner clock. A lightweight
           # tag has no creation timestamp; its authorized creation is an operator gate.
-          cutoff=$(gh api "$api/runs/$GITHUB_RUN_ID" | jq -er --arg id "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" '
-            select((.id | type) == "number" and (.id | tostring) == $id and .run_attempt == 1 and .head_sha == $sha and
+          gh api "$repo/commits/$GITHUB_SHA" | jq -e --arg base "$SOURCE_SHA" --arg sha "$GITHUB_SHA" '
+            .sha == $sha and [.parents[].sha] == [$base] and [.files[].filename] == [".github/workflows/preview8-prerelease.yml"]'
+          cutoff=$(gh api "$api/runs/46535252580" | jq -er --arg sha "$SOURCE_SHA" --arg tag "$TAG" '
+            select(.id == 46535252580 and .run_attempt == 1 and .head_sha == $sha and .head_branch == $tag and .conclusion == "failure" and
               .event == "push" and .path == ".github/workflows/preview8-prerelease.yml") | .created_at | fromdateiso8601')
           check_bytes() (
             cd "$1"
@@ -81,13 +84,14 @@ jobs:
           )
           gate() {
             local ref
-            run=$(gh api -X GET "$api/workflows/preview8-windows.yml/runs" -f head_sha="$GITHUB_SHA" -f branch="$BRANCH" -f event=push |
-              jq -er --arg sha "$GITHUB_SHA" --arg branch "$BRANCH" --argjson cutoff "$cutoff" '
+            run=$(gh api -X GET "$api/workflows/preview8-windows.yml/runs" -f head_sha="$SOURCE_SHA" -f branch="$BRANCH" -f event=push |
+              jq -er --arg sha "$SOURCE_SHA" --arg branch "$BRANCH" --argjson cutoff "$cutoff" '
                 select(.total_count == 1 and (.workflow_runs | length == 1)) | .workflow_runs[0] |
                 select(.path == ".github/workflows/preview8-windows.yml" and .head_sha == $sha and .head_branch == $branch and
                   .event == "push" and .status == "completed" and .conclusion == "success" and (.updated_at | fromdateiso8601) < $cutoff and
                   ([.id,.run_attempt] | all(.[]; type == "number" and . > 0 and floor == .))) | "\(.id)/attempts/\(.run_attempt)"')
-            gh api "$api/runs/$run/jobs?per_page=100" | jq -e --arg sha "$GITHUB_SHA" --arg run "$run" --argjson cutoff "$cutoff" '
+            test "$run" = '46526361084/attempts/1'
+            gh api "$api/runs/$run/jobs?per_page=100" | jq -e --arg sha "$SOURCE_SHA" --arg run "$run" --argjson cutoff "$cutoff" '
               def required($label; $names): .labels == [$label] and ((.steps | map(.name)) as $steps |
                 all($names[]; . as $n | ([$steps[] | select(. == $n)] | length) == 1));
               .total_count == 2 and ([.jobs[].name] | sort) == ["producer","windows"] and
@@ -102,7 +106,7 @@ jobs:
                  else required("ubuntu-24.04"; ["Run guarded producer diagnostics from the hash-verified package",
                   "Verify frozen G3 cross-layer diagnostics and case inventory"]) end))'
             for ref in "heads/$BRANCH" "tags/$TAG"; do
-              gh api "$repo/git/ref/$ref" | jq -e --arg ref "refs/$ref" --arg sha "$GITHUB_SHA" '
+              gh api "$repo/git/ref/$ref" | jq -e --arg ref "refs/$ref" --arg sha "$SOURCE_SHA" '
                 .ref == $ref and .object.type == "commit" and .object.sha == $sha'
             done
           }
@@ -110,7 +114,7 @@ jobs:
           gh api --paginate "$releases?per_page=100" | jq -se --arg tag "$TAG" 'length > 0 and all(.[]; type == "array" and all(.[]; .tag_name != $tag))'
           gate
           first_run=$run
-          id=$(gh api -X POST "$releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f name='VRChat Agent preview.8' \
+          id=$(gh api -X POST "$releases" -f tag_name="$TAG" -f target_commitish="$SOURCE_SHA" -f name='VRChat Agent preview.8' \
             -f body='连接诊断预览。仅 Editor 包和版本条目；不更新订阅或主机。' -F draft=true -F prerelease=true -f make_latest=false |
             jq -er --arg tag "$TAG" 'select(.tag_name == $tag and .draft == true and .prerelease == true) | .id | numbers | select(. > 0 and floor == .)')
           for name in "$ZIP" vpm-entry.json; do

@@ -28,6 +28,10 @@ with tempfile.TemporaryDirectory() as tmp:
     print('::group::owner-start test stdout')
     print(result.stdout,end=''); print(result.stderr,end='')
     print('::endgroup::')
-    if result.returncode: raise RuntimeError('owner-start child failed: '+str(result.returncode))
+    if result.returncode:
+        import re
+        events=[s for s in result.stderr.splitlines() if re.fullmatch(r'(?:CASE (?:no-child|no-receipt|clean)|STATE (?:no-child|no-receipt|clean) pid=[01] cleanup=[01]|TRACE [\w`]+ [\w<>.$`+-]+ -?\d+)',s)]
+        types=re.findall(r'Unhandled exception\. ([a-zA-Z0-9_.]+)',result.stderr)
+        raise RuntimeError(f'owner-start child exit {result.returncode}; '+', '.join(events[-24:]+types[:1]))
     assert result.stdout.splitlines()==['PASS no-child','PASS no-receipt','PASS clean'],result.stdout
     print(result.stdout,end='')

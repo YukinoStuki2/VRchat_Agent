@@ -1,0 +1,4 @@
+# Preserve the actual bytes hashed in members.json on Windows as well as Linux.
+* -text
+*.zip binary
+*.zst binary

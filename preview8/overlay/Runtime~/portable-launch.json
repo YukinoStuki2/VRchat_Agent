@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "platform": "windows-x86_64",
+  "python_version": "3.11.16",
+  "files": {
+    "python/python.exe": "caabe39700dcad95f3b719ac26835f6a71cb5e869b5681764a491bb6ac2bdd33",
+    "launcher/editor_owner.py": "25c14c383f7a3f34a42b188a846a9a80dcce21bd9be985757700793537d46294",
+    "launcher/direct_python.py": "a3a3ab277d097e94bd172657a0b0042a7e75a251ce1c4770be71ae37ab4b3e62"
+  }
+}

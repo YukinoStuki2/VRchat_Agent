@@ -1,0 +1,54 @@
+{
+  "Editor/CandidateSession.cs": {
+    "old": "29f329522af2d610516a112e7051b8e4cb15128eb8a267be89d090432e48f017",
+    "new": "fe433ec1e26a472472836d2eeccc35b97990866928dc935ea84c7719afa39aeb"
+  },
+  "Editor/CandidateWindow.cs": {
+    "old": "57d7ff5aee8e190ce3b882467ac2aeae92bcaf27c4b821f00573eaa13bad58ef",
+    "new": "47caf6d99a5013e4a5692cdd74c2d105262f9327a40a8a7b271b8bd14c3d08cd"
+  },
+  "Editor/EditorOwnerProcess.cs": {
+    "old": "279213308b0343892af8ffde385434c5da33254ad94038f0e09c8cf644222ccc",
+    "new": "82408bad5adba1817918f6cbd44f435a5f8952dde475b8da6ddc2173b021bf08"
+  },
+  "Editor/OwnedTransport/CandidateOwnedWebSocketTransportClient.cs": {
+    "old": "2af0fcf3a95a22fa9ff2f708b658b16480b665e6ae0fa92d7bbebce1a780f280",
+    "new": "e58091b2bffef738791f82aaddb5ff7f86abb4dcc68df47845e4df0831e463aa"
+  },
+  "Editor/OwnedTransport/OwnedPinnedWss.cs": {
+    "old": "76dc4ef4bf66d118952839abfa0c5ddac5b0d741b41d941f464687a2663c050f",
+    "new": "d5cc1496db354c07bf5c343c15159524a7a77043a9d7483709b0ed5f52697c00"
+  },
+  "Runtime~/launcher/candidate_launch.py": {
+    "old": "db110876d7eb1682e8370ea82560f43a67fdc2868562746b5e85bce599909494",
+    "new": "38cda327ea511337e3d60e7a6a6d2cbb39b299de0de48528fd4d5c4a8e525d83"
+  },
+  "Runtime~/launcher/codex_local.py": {
+    "old": "9b6caf5d2101b2dd7cd7813c7f497f407dbc67d24d3c9128123068de871f2cc9",
+    "new": "b4ad8adb7613dc6e383497a72fe44b3e4d2466cca9ffdf3345b5273717ffdde0"
+  },
+  "Runtime~/launcher/editor_owner.py": {
+    "old": "f7a0fce6bcd8bce48b045b65e0fccf975e8d38483c8499b710c285a73e005bf2",
+    "new": "25c14c383f7a3f34a42b188a846a9a80dcce21bd9be985757700793537d46294"
+  },
+  "Runtime~/launcher/hermes_delivery.py": {
+    "old": "993b928b9e2b7c1bf8d0758182955e2bb4751d78f860521d4fc3d7e6560e6f80",
+    "new": "74e83117d84f30a3938eb47dd187028564414234180f08d94a9cdecce1f07c3a"
+  },
+  "Runtime~/launcher/owned_run.py": {
+    "old": "bdf48e26e13c5bbf9d5002b24abea84978c0d96e6fa4199c885f0bec2bc7b495",
+    "new": "6a6843721fcba3bd8c70aaeff75345a476b46e70a91f74bfc5e08af80f62bfbe"
+  },
+  "Runtime~/portable-launch.json": {
+    "old": "bd165097397f5141be1d132e5abd25239019a793a34af939e4593c64cf4b3c52",
+    "new": "6182093f39f005df8136eec8431e3a3f20b54912e9d90bd4f0e70e17c4d3b0be"
+  },
+  "Runtime~/runtime/owned_probe.py": {
+    "old": "5670f952dcc752061847d4c443e5971862ee1329a17375a7163d6303c02576e3",
+    "new": "1b45f04fbb8b4abe46ddfa6a7e7baa30b72e57e4ccdf039ab29b53617a748af0"
+  },
+  "package.json": {
+    "old": "3fcb3704673d33ffc7b98f16257aeabfd94099d042c543d38c4830b9182c9c68",
+    "new": "9ef26642af5053cd27679f2389567cc9600ab0b58bb36ee19fd7f7b58949be42"
+  }
+}

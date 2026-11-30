@@ -1,0 +1,22 @@
+name: Rehearse preview.8 release readback (no publishing)
+on:
+  push:
+    tags: ['hermes-preview-0.2.0-preview.8']
+permissions:
+  contents: read
+jobs:
+  verify-only:
+    if: github.repository == 'YukinoStuki2/VRchat_Agent' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Reconstruct and verify only (no uploads or feed writes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          old="$RUNNER_TEMP/preview7.zip"
+          curl -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o "$old" 'https://github.com/YukinoStuki2/VRchat_Agent/releases/download/hermes-preview-0.2.0-preview.7/com.yukino.vrchat-agent-0.2.0-preview.7.zip'
+          python3 -IB preview8/prepare.py recover "$old" preview8 "$RUNNER_TEMP/assets8"

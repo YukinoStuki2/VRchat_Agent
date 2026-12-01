@@ -1,0 +1,26 @@
+{
+  "Editor/CandidateWindow.cs": {
+    "old": "47caf6d99a5013e4a5692cdd74c2d105262f9327a40a8a7b271b8bd14c3d08cd",
+    "new": "b464dbb4403c9b2ee767ef6ae1112b93a193b99102c9691edf6aa2c24c3d03d2"
+  },
+  "Editor/EditorOwnerProcess.cs": {
+    "old": "c0ad56c5942f370989efc6e8f54162be64c6f729926dfd2d429b6c041c715704",
+    "new": "f5a76a9cad2289d350acd22e0db6d004aa0cd8c8767273ff1f54f49de58ecb8a"
+  },
+  "Runtime~/launcher/candidate_launch.py": {
+    "old": "a88d2d77b4a99722cf5e1c7f78244a4622349e4f04e14b8f2e393411adcf9c88",
+    "new": "a3b8128d2f0f00b9780789eae83b008c977f37572dca65c289d0f63d63d91ff5"
+  },
+  "Runtime~/launcher/editor_owner.py": {
+    "old": "25c14c383f7a3f34a42b188a846a9a80dcce21bd9be985757700793537d46294",
+    "new": "c5ed457e25449ef1e7cb22182e7734648580fda7ea78525b31afd276c6ee7693"
+  },
+  "Runtime~/portable-launch.json": {
+    "old": "6182093f39f005df8136eec8431e3a3f20b54912e9d90bd4f0e70e17c4d3b0be",
+    "new": "67b3fcf7ad863fd98c24b8e2008ada8f752b84e0eb514c0a8bda7060bdc4b453"
+  },
+  "package.json": {
+    "old": "ff576142fc11adc5053dd613039f9bd12199aa92f9a71cb7c013767496fc72b2",
+    "new": "1db082c7cd21c6ad2c4200a54629adb2da8d2d7dbf119402f33b61910c5b2d88"
+  }
+}

@@ -1,0 +1,113 @@
+name: Publish preview.10 prerelease
+'on':
+  push:
+    tags: ['hermes-preview-0.2.0-preview.10']
+permissions: {}
+concurrency:
+  group: publish-hermes-preview-0.2.0-preview.10
+  cancel-in-progress: false
+env:
+  TAG: hermes-preview-0.2.0-preview.10
+  BRANCH: preview10-ssh-auth-selection
+  ZIP: com.yukino.vrchat-agent-0.2.0-preview.10.zip
+  BASE_URL: https://github.com/YukinoStuki2/VRchat_Agent/releases/download/hermes-preview-0.2.0-preview.9/com.yukino.vrchat-agent-0.2.0-preview.9.zip
+  BASE_SHA: 'ee94463cf924bc5036190dc602f1117b740d41ff8c4f2deba58b0c60adf37f56'
+  ZIP_SHA: '@ZIP@'
+  ENTRY_SHA: '@ENTRY@'
+  DELTA_SHA: '@DELTA@'
+  CI_SHA: '@CI@'
+  CI_JOBS: '@JOBS@'
+defaults:
+  run:
+    shell: bash
+jobs:
+  verify:
+    if: github.repository == 'YukinoStuki2/VRchat_Agent' && github.run_attempt == '1' && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify frozen package and CI definition on a read-only runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          printf '%s  %s\n' "$CI_SHA" .github/workflows/preview10-windows.yml | sha256sum --strict -c -
+          old="$RUNNER_TEMP/base.zip"
+          curl -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$BASE_URL" -o "$old"
+          python3 -IB preview10/package.py match "$old" preview10/package-inputs preview10/product-overlay
+          python3 -IB preview10/package.py recover "$old" preview10/package-inputs "$RUNNER_TEMP/assets"
+          cd "$RUNNER_TEMP/assets"
+          printf '%s  %s\n' "$ZIP_SHA" "$ZIP" "$ENTRY_SHA" vpm-entry.json | sha256sum --strict -c -
+  release:
+    needs: verify
+    if: needs.verify.result == 'success' && github.run_attempt == '1' && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      # No checkout/artifact consumption, no package scripts, no credentials for data downloads.
+      - name: Reconstruct only the two pinned release assets
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; mkdir assets
+          get() { curl -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
+          raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/preview10/package-inputs"
+          get "$BASE_URL" base.zip
+          get "$raw/preview.9-to-.10.zst" delta.zst
+          get "$raw/vpm-entry.json" assets/vpm-entry.json
+          printf '%s  %s\n' "$BASE_SHA" base.zip "$DELTA_SHA" delta.zst "$ENTRY_SHA" assets/vpm-entry.json | sha256sum --strict -c -
+          zstd -qd --patch-from=base.zip delta.zst -o "assets/$ZIP"
+          printf '%s  %s\n' "$ZIP_SHA" "assets/$ZIP" | sha256sum --strict -c -
+      - name: Gate draft and publication on exact CI, refs and asset readback
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_RUN_ATTEMPT" == 1 && "${GITHUB_REPOSITORY,,}" == 'yukinostuki2/vrchat_agent' ]]
+          repo="repos/$GITHUB_REPOSITORY"; api="$repo/actions"; releases="$repo/releases"; dir="$RUNNER_TEMP/assets"; back="$RUNNER_TEMP/readback"
+          cutoff=$(gh api "$api/runs/$GITHUB_RUN_ID" | jq -er --arg id "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" '
+            select((.id|tostring)==$id and .head_sha==$sha and .run_attempt==1 and .event=="push" and .path==".github/workflows/preview10-publish.yml") | .created_at | fromdateiso8601')
+          gate() {
+            local ref
+            run=$(gh api --paginate -X GET "$api/runs" -f head_sha="$GITHUB_SHA" -f branch="$BRANCH" -f event=push -F per_page=100 |
+              jq -ers --arg sha "$GITHUB_SHA" --arg branch "$BRANCH" --argjson cutoff "$cutoff" '
+                [.[].workflow_runs[]|select(.path==".github/workflows/preview10-windows.yml")] | select(length==1) | .[0] |
+                select(.name=="Preview 10 Windows SSH auth options" and .head_sha==$sha and .head_branch==$branch and .event=="push" and
+                  .status=="completed" and .conclusion=="success" and (.updated_at|fromdateiso8601)<$cutoff and
+                  ([.id,.run_attempt]|all(.[];type=="number" and floor==. and .>0))) | "\(.id)/attempts/\(.run_attempt)"')
+            gh api "$api/runs/$run/jobs?per_page=100" | jq -e --arg sha "$GITHUB_SHA" --arg run "$run" --argjson cutoff "$cutoff" --argjson contract "$CI_JOBS" '
+              (.total_count==($contract|length)) and ([.jobs[].name]|sort)==($contract|keys) and
+              all(.jobs[]; . as $j | $contract[$j.name] as $need |
+                .head_sha==$sha and "\(.run_id)/attempts/\(.run_attempt)"==$run and ([.run_id,.run_attempt]|all(.[];type=="number")) and
+                .labels==[$need.label] and .status=="completed" and .conclusion=="success" and (.completed_at|fromdateiso8601)<$cutoff and
+                all(.steps[]; .status=="completed" and .conclusion=="success") and
+                all($need.steps[]; . as $n | ([$j.steps[]|select(.name==$n)]|length)==1))'
+            for ref in "heads/$BRANCH" "tags/$TAG"; do
+              gh api "$repo/git/ref/$ref" | jq -e --arg ref "refs/$ref" --arg sha "$GITHUB_SHA" '.ref==$ref and .object.type=="commit" and .object.sha==$sha'
+            done
+          }
+          check_bytes() (cd "$1"; printf '%s  %s\n' "$ZIP_SHA" "$ZIP" "$ENTRY_SHA" vpm-entry.json | sha256sum --strict -c -)
+          check_bytes "$dir"
+          gh api --paginate "$releases?per_page=100" | jq -se --arg tag "$TAG" 'length>0 and all(.[];type=="array" and all(.[];.tag_name!=$tag))'
+          gate; first_run=$run
+          id=$(gh api -X POST "$releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f name='VRChat Agent preview.10' \
+            -f body='Windows SSH 身份与主机指纹文件选择预览。仅 Editor 包和 VPM 条目；不更新订阅或宿主。' -F draft=true -F prerelease=true -f make_latest=false |
+            jq -er --arg tag "$TAG" 'select(.tag_name==$tag and .draft==true and .prerelease==true)|.id|numbers|select(.>0 and floor==.)')
+          for name in "$ZIP" vpm-entry.json; do
+            curl -q -fsS --proto '=https' -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$dir/$name" "https://uploads.github.com/$releases/$id/assets?name=$name" >/dev/null
+          done
+          mkdir "$back"
+          gh api --paginate "$releases/$id/assets?per_page=100" | jq -ers --arg zip "$ZIP" '
+            add | select((map(.name)|sort)==[$zip,"vpm-entry.json"] and (map(.id)|unique|length)==2 and all(.[];.state=="uploaded" and (.id|type=="number" and .>0 and floor==.))) | .[] | [.id,.name]|@tsv' > "$RUNNER_TEMP/assets.tsv"
+          while IFS=$'\t' read -r asset name; do gh api -H 'Accept: application/octet-stream' "$releases/assets/$asset" > "$back/$name"; done < "$RUNNER_TEMP/assets.tsv"
+          diff -qr -- "$dir" "$back"; check_bytes "$back"
+          gh api --paginate "$releases?per_page=100" | jq -se --arg tag "$TAG" --argjson id "$id" 'add|map(select(.tag_name==$tag))|length==1 and (.[0]|.id==$id and .draft==true and .prerelease==true)'
+          gate; test "$run" = "$first_run"
+          gh api -X PATCH "$releases/$id" -F draft=false -F prerelease=true -f make_latest=false | jq -e --arg tag "$TAG" --argjson id "$id" '.id==$id and .tag_name==$tag and .draft==false and .prerelease==true'

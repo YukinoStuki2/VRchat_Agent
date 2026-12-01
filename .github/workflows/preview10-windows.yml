@@ -1,0 +1,34 @@
+name: Preview 10 Windows SSH auth options
+on:
+  push:
+    branches: [preview10-ssh-auth-selection]
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: Windows offline SSH selection
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Recover exact packaged candidate from public preview.9
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = "$env:RUNNER_TEMP/base9.zip"
+          curl.exe -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o $base 'https://github.com/YukinoStuki2/VRchat_Agent/releases/download/hermes-preview-0.2.0-preview.9/com.yukino.vrchat-agent-0.2.0-preview.9.zip'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.11 -X utf8 -IB preview10/package.py recover $base preview10/package-inputs "$env:RUNNER_TEMP/assets10"
+          exit $LASTEXITCODE
+      - name: Test SSH authentication and host trust without connecting
+        shell: pwsh
+        run: |
+          py -3.11 -X utf8 -IB preview10/release_zip_test.py preview10/test_ssh_auth_options.py "$env:RUNNER_TEMP/base9.zip" "$env:RUNNER_TEMP/assets10/com.yukino.vrchat-agent-0.2.0-preview.10.zip"
+          exit $LASTEXITCODE
+      - name: Compile packaged Editor and parse selected owner arguments
+        shell: pwsh
+        run: |
+          py -3.11 -X utf8 -IB preview10/release_managed_check.py "$env:RUNNER_TEMP/base9.zip" "$env:RUNNER_TEMP/assets10/com.yukino.vrchat-agent-0.2.0-preview.10.zip"
+          exit $LASTEXITCODE

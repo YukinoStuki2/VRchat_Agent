@@ -1,0 +1,34 @@
+name: Preview 9 Windows SSH startup
+on:
+  push:
+    branches: [preview9-ssh-environment]
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: Windows OpenSSH offline startup
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Recover exact packaged candidate from public baseline
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = "$env:RUNNER_TEMP/base8.zip"
+          curl.exe -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o $base 'https://github.com/YukinoStuki2/VRchat_Agent/releases/download/hermes-preview-0.2.0-preview.8/com.yukino.vrchat-agent-0.2.0-preview.8.zip'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.11 -X utf8 -IB preview9/package.py recover $base preview9/package-inputs "$env:RUNNER_TEMP/assets9"
+          exit $LASTEXITCODE
+      - name: Reproduce baseline on Windows without connecting
+        shell: pwsh
+        run: |
+          py -3.11 -X utf8 -IB preview9/verify_startup.py --zip "$env:RUNNER_TEMP/base8.zip" --baseline --windows
+          exit $LASTEXITCODE
+      - name: Verify packaged fix on Windows without connecting
+        shell: pwsh
+        run: |
+          py -3.11 -X utf8 -IB preview9/verify_startup.py --zip "$env:RUNNER_TEMP/assets9/com.yukino.vrchat-agent-0.2.0-preview.9.zip" --windows
+          exit $LASTEXITCODE

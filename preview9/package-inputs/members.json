@@ -1,0 +1,14 @@
+{
+  "Editor/EditorOwnerProcess.cs": {
+    "old": "82408bad5adba1817918f6cbd44f435a5f8952dde475b8da6ddc2173b021bf08",
+    "new": "c0ad56c5942f370989efc6e8f54162be64c6f729926dfd2d429b6c041c715704"
+  },
+  "Runtime~/launcher/candidate_launch.py": {
+    "old": "38cda327ea511337e3d60e7a6a6d2cbb39b299de0de48528fd4d5c4a8e525d83",
+    "new": "a88d2d77b4a99722cf5e1c7f78244a4622349e4f04e14b8f2e393411adcf9c88"
+  },
+  "package.json": {
+    "old": "9ef26642af5053cd27679f2389567cc9600ab0b58bb36ee19fd7f7b58949be42",
+    "new": "ff576142fc11adc5053dd613039f9bd12199aa92f9a71cb7c013767496fc72b2"
+  }
+}

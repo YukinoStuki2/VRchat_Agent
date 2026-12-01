@@ -437,6 +437,35 @@
           },
           "documentationUrl": "https://github.com/YukinoStuki2/VRchat_Agent/releases/tag/hermes-preview-0.2.0-preview.9",
           "zipSHA256": "ee94463cf924bc5036190dc602f1117b740d41ff8c4f2deba58b0c60adf37f56"
+        },
+        "0.2.0-preview.10": {
+          "name": "com.yukino.vrchat-agent",
+          "version": "0.2.0-preview.10",
+          "displayName": "Yukino VRChat Agent（Hermes 优先预览）",
+          "description": "供独立测试工程验收的 Hermes 优先候选；非稳定发行，真实 Unity/模型尚未验收。",
+          "unity": "2022.3",
+          "author": {
+            "name": "Yukino"
+          },
+          "license": "MIT",
+          "dependencies": {
+            "com.coplaydev.unity-mcp": "10.2.0",
+            "com.unity.nuget.newtonsoft-json": "3.0.2",
+            "com.unity.test-framework": "1.1.31"
+          },
+          "vpmDependencies": {
+            "com.coplaydev.unity-mcp": "=10.2.0"
+          },
+          "url": "https://github.com/YukinoStuki2/VRchat_Agent/releases/download/hermes-preview-0.2.0-preview.10/com.yukino.vrchat-agent-0.2.0-preview.10.zip",
+          "vrchatAgentVerification": {
+            "scope": "windows-ssh-auth-selection-preview",
+            "source_review": "targeted SSH identity and host-key selection change; not full dependency or Unity acceptance",
+            "independent_source_reviews_passed": false,
+            "unity_verified": false,
+            "windows_kernel_checks": "not_run"
+          },
+          "documentationUrl": "https://github.com/YukinoStuki2/VRchat_Agent/releases/tag/hermes-preview-0.2.0-preview.10",
+          "zipSHA256": "e531d6d736385ae354a0e38c634fb00808ebeccff397bd69884767680c9caf7f"
         }
       }
     },
